@@ -7,30 +7,82 @@
   <style>
     body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
     textarea { box-sizing: border-box; display: block; width: 100%; margin: .5rem 0; padding: .5rem; font: inherit; }
-    button { padding: .4rem .8rem; font: inherit; }
-    pre { white-space: pre-wrap; }
+    button { padding: .4rem .8rem; font: inherit; cursor: pointer; }
+    .box { margin-top: 1.5rem; padding: 1rem; border: 1px solid #ccc; border-radius: 4px; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
-  <h1>Входящие заявки</h1>
-  <form>
-    <label for="message">Текст заявки</label>
-    <textarea id="message" rows="4"></textarea>
-    <button type="submit">Разобрать заявку</button>
-  </form>
-  <pre id="result" aria-live="polite"></pre>
-  <script type="module">
-    const form = document.querySelector("form");
-    const result = document.querySelector("#result");
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
+<h1>Входящие заявки</h1>
+<form>
+  <label for="message">Текст заявки</label>
+  <textarea id="message" rows="4"></textarea>
+  <button type="submit">Разобрать заявку</button>
+</form>
+
+<div id="output" class="box hidden" aria-live="polite">
+  <p id="status-message"></p>
+  <div id="ready-content" class="hidden">
+    <p><strong>Тема:</strong> <span id="topic-text"></span></p>
+    <p><strong>Черновик:</strong></p>
+    <p id="draft-text"></p>
+  </div>
+</div>
+
+<script type="module">
+  const form = document.querySelector("form");
+  const output = document.querySelector("#output");
+  const statusMsg = document.querySelector("#status-message");
+  const readyContent = document.querySelector("#ready-content");
+  const topicText = document.querySelector("#topic-text");
+  const draftText = document.querySelector("#draft-text");
+
+  const TOPIC_LABELS = {
+    delivery: "Доставка",
+    pricing: "Стоимость / Цены",
+    other: "Другое"
+  };
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    topicText.textContent = "";
+    draftText.textContent = "";
+    readyContent.classList.add("hidden");
+    output.className = "box";
+
+    try {
       const reply = await fetch("/api/triage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: document.querySelector("#message").value }),
       });
-      result.textContent = JSON.stringify(await reply.json(), null, 2);
-    });
-  </script>
+
+      const data = await reply.json();
+
+      if (reply.status === 400 || data.status === "invalid_input") {
+        output.classList.add("error");
+        statusMsg.textContent = "Текст заявки пустой.";
+        return;
+      }
+
+      if (data.status === "manual_review") {
+        output.classList.add("warning");
+        statusMsg.textContent = "Требуется ручная проверка.";
+        return;
+      }
+
+      if (data.status === "ready") {
+        statusMsg.textContent = "Заявка успешно разобрана:";
+        topicText.textContent = TOPIC_LABELS[data.topic] || data.topic;
+        draftText.textContent = data.draft;
+        readyContent.classList.remove("hidden");
+      }
+    } catch {
+      output.classList.add("error");
+      statusMsg.textContent = "Ошибка соединения с сервером.";
+    }
+  });
+</script>
 </body>
 </html>
